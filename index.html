@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Storage Contract Panel</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js" type="application/javascript"></script>
+</head>
+<body>
+
+  <div class="scan-line"></div>
+  <div class="noise"></div>
+
+  <div class="container">
+
+    <!-- HEADER -->
+    <header>
+      <div class="header-top">
+        <div class="logo">
+          <span class="logo-bracket">[</span>
+          <span class="logo-text">STORAGE<span class="accent">_CTL</span></span>
+          <span class="logo-bracket">]</span>
+        </div>
+        <div class="network-badge">
+          <span class="dot" id="networkDot"></span>
+          <span id="networkName">NO CONNECTION</span>
+        </div>
+      </div>
+      <div class="header-line"></div>
+    </header>
+
+    <!-- WALLET PANEL -->
+    <section class="card" id="walletCard">
+      <div class="card-label">// WALLET</div>
+      <div class="wallet-row">
+        <div class="info-block">
+          <div class="info-label">ADRES</div>
+          <div class="info-value mono" id="walletAddress">—</div>
+        </div>
+        <button id="connectBtn" class="btn btn-primary">
+          <span class="btn-icon">⬡</span> Connect MetaMask
+        </button>
+      </div>
+    </section>
+
+    <!-- CONTRACT INFO -->
+    <section class="card" id="contractCard">
+      <div class="card-label">// CONTRACT INFO</div>
+      <div class="info-grid">
+        <div class="info-block">
+          <div class="info-label">CONTRACT ADDRESS</div>
+          <div class="info-value mono small">0xfeE34FF7fF233f9Ae211F54aeEC754457F779745</div>
+        </div>
+        <div class="info-block">
+          <div class="info-label">NETWORK</div>
+          <div class="info-value">Sepolia Testnet</div>
+        </div>
+        <div class="info-block">
+          <div class="info-label">OWNER</div>
+          <div class="info-value mono small" id="ownerAddress">—</div>
+        </div>
+        <div class="info-block">
+          <div class="info-label">AUTH STATUS</div>
+          <div class="info-value" id="authStatus">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STORE -->
+    <section class="card" id="storeCard">
+      <div class="card-label">// STORE NUMBER <span class="badge-owner">SADECE OWNER</span></div>
+      <div class="store-row">
+        <div class="input-wrapper">
+          <span class="input-prefix">uint256</span>
+          <input type="number" id="storeInput" class="input-field" placeholder="0" min="0"/>
+        </div>
+        <button id="storeBtn" class="btn btn-accent" disabled>
+          <span class="btn-icon">▶</span> Kaydet
+        </button>
+      </div>
+      <div id="storeTxBox" class="tx-box hidden"></div>
+    </section>
+
+    <!-- RETRIEVE -->
+    <section class="card" id="retrieveCard">
+      <div class="card-label">// KAYITLI SAYILAR</div>
+      <div class="retrieve-row">
+        <button id="retrieveBtn" class="btn btn-secondary">
+          <span class="btn-icon">↓</span> Fetch Data
+        </button>
+        <div class="count-badge">
+          <span id="numberCount">—</span> records
+        </div>
+      </div>
+      <div id="numbersGrid" class="numbers-grid"></div>
+      <div id="emptyMsg" class="empty-msg hidden">No numbers stored yet.</div>
+    </section>
+
+    <!-- LOG -->
+    <section class="card" id="logCard">
+      <div class="card-label">// TRANSACTION LOG</div>
+      <div id="logList" class="log-list">
+        <div class="log-entry log-info">[SYS] App started. Waiting for MetaMask connection...</div>
+      </div>
+    </section>
+
+    <footer>
+      <span>Sepolia Testnet · Storage Contract · GPL-3.0</span>
+    </footer>
+
+  </div>
+
+<script>
+  const CONTRACT_ADDRESS = "0xfeE34FF7fF233f9Ae211F54aeEC754457F779745";
+  const ABI = [
+    {"inputs":[{"internalType":"uint256","name":"num","type":"uint256"}],"name":"store","outputs":[],"stateMutability":"nonpayable","type":"function"},
+    {"inputs":[],"stateMutability":"nonpayable","type":"constructor"},
+    {"inputs":[],"name":"owner","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"},
+    {"inputs":[],"name":"retrieve","outputs":[{"internalType":"uint256[]","name":"","type":"uint256[]"}],"stateMutability":"view","type":"function"}
+  ];
+
+  const SEPOLIA_CHAIN_ID = "0xaa36a7";
+
+  let provider, signer, contract, walletAddress, ownerAddress;
+
+  // --- DOM ---
+  const connectBtn    = document.getElementById("connectBtn");
+  const storeBtn      = document.getElementById("storeBtn");
+  const retrieveBtn   = document.getElementById("retrieveBtn");
+  const storeInput    = document.getElementById("storeInput");
+  const walletAddrEl  = document.getElementById("walletAddress");
+  const ownerAddrEl   = document.getElementById("ownerAddress");
+  const authStatusEl  = document.getElementById("authStatus");
+  const networkNameEl = document.getElementById("networkName");
+  const networkDot    = document.getElementById("networkDot");
+  const numberCountEl = document.getElementById("numberCount");
+  const numbersGrid   = document.getElementById("numbersGrid");
+  const emptyMsg      = document.getElementById("emptyMsg");
+  const storeTxBox    = document.getElementById("storeTxBox");
+  const logList       = document.getElementById("logList");
+
+  function log(msg, type = "info") {
+    const el = document.createElement("div");
+    el.className = `log-entry log-${type}`;
+    const time = new Date().toLocaleTimeString("tr-TR");
+    el.textContent = `[${time}] ${msg}`;
+    logList.prepend(el);
+    if (logList.children.length > 20) logList.lastChild.remove();
+  }
+
+  function shortAddr(addr) {
+    return addr ? addr.slice(0,6) + "..." + addr.slice(-4) : "—";
+  }
+
+  function setNetwork(ok) {
+    networkDot.className = "dot " + (ok ? "dot-green" : "dot-red");
+    networkNameEl.textContent = ok ? "Sepolia Testnet" : "WRONG NETWORK";
+  }
+
+  async function connectWallet() {
+    if (!window.ethereum) {
+      log("MetaMask not found!", "error");
+      alert("Please install MetaMask.");
+      return;
+    }
+
+    try {
+      await window.ethereum.request({ method: "eth_requestAccounts" });
+
+      // Network check and switch if needed
+      let chainId = await window.ethereum.request({ method: "eth_chainId" });
+      if (chainId !== SEPOLIA_CHAIN_ID) {
+        log("Switching to Sepolia network...", "warn");
+        try {
+          await window.ethereum.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: SEPOLIA_CHAIN_ID }]
+          });
+          await new Promise(r => setTimeout(r, 1500));
+          chainId = await window.ethereum.request({ method: "eth_chainId" });
+          if (chainId !== SEPOLIA_CHAIN_ID) {
+            log("Still on wrong network. Please switch manually in MetaMask.", "error");
+            setNetwork(false);
+            return;
+          }
+        } catch(e) {
+          log("Network switch failed: " + e.message, "error");
+          setNetwork(false);
+          return;
+        }
+      }
+
+      provider = new ethers.providers.Web3Provider(window.ethereum, "any");
+      await provider.ready;
+      signer        = provider.getSigner();
+      walletAddress = await signer.getAddress();
+      contract      = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+      setNetwork(true);
+      walletAddrEl.textContent = shortAddr(walletAddress);
+      walletAddrEl.title = walletAddress;
+
+      connectBtn.innerHTML = "✓ Connected";
+      connectBtn.classList.add("btn-connected");
+      connectBtn.disabled = true;
+
+      log(`Wallet connected: ${walletAddress}`, "success");
+
+      await loadOwner();
+      await retrieveNumbers();
+
+    } catch(e) {
+      log("Connection error: " + e.message, "error");
+      console.error(e);
+    }
+  }
+
+  async function loadOwner() {
+    try {
+      const freshProvider = new ethers.providers.Web3Provider(window.ethereum, "any");
+      await freshProvider.ready;
+
+      const network = await freshProvider.getNetwork();
+      if (network.chainId !== 11155111) {
+        log("Wrong network. Please connect on Sepolia.", "error");
+        setNetwork(false);
+        return;
+      }
+
+      const readContract = new ethers.Contract(CONTRACT_ADDRESS, ABI, freshProvider);
+      ownerAddress = await readContract.owner();
+      ownerAddrEl.textContent = shortAddr(ownerAddress);
+      ownerAddrEl.title = ownerAddress;
+
+      const isOwner = walletAddress.toLowerCase() === ownerAddress.toLowerCase();
+      authStatusEl.textContent = isOwner ? "✓ OWNER" : "✗ GUEST";
+      authStatusEl.className = "info-value " + (isOwner ? "auth-owner" : "auth-guest");
+
+      storeBtn.disabled = !isOwner;
+
+      if (isOwner) {
+        log("Owner account verified. Write access active.", "success");
+      } else {
+        log(`Guest account (${shortAddr(walletAddress)}). Read-only access.`, "warn");
+      }
+    } catch(e) {
+      log("Owner load failed: " + (e.reason || e.data?.message || e.message), "error");
+      console.error(e);
+    }
+  }
+
+  async function storeNumber() {
+    const val = storeInput.value.trim();
+    if (val === "" || isNaN(val) || Number(val) < 0) {
+      log("Please enter a valid uint256.", "error");
+      return;
+    }
+
+    storeBtn.disabled = true;
+    storeBtn.innerHTML = '<span class="btn-icon spin">◌</span> Sending...';
+    storeTxBox.className = "tx-box tx-pending";
+    storeTxBox.textContent = "Sending transaction...";
+
+    try {
+      const tx = await contract.store(ethers.BigNumber.from(val));
+      log(`TX sent: ${tx.hash}`, "info");
+      storeTxBox.innerHTML = `⏳ Onay bekleniyor: <a href="https://sepolia.etherscan.io/tx/${tx.hash}" target="_blank">${shortAddr(tx.hash)}</a>`;
+      storeTxBox.className = "tx-box tx-pending";
+
+      await tx.wait();
+      log(`✓ ${val} saved successfully!`, "success");
+      storeTxBox.innerHTML = `✓ Confirmed! <a href="https://sepolia.etherscan.io/tx/${tx.hash}" target="_blank">View on Etherscan ↗</a>`;
+      storeTxBox.className = "tx-box tx-success";
+
+      storeInput.value = "";
+      await retrieveNumbers();
+    } catch(e) {
+      log("Transaction error: " + e.message, "error");
+      storeTxBox.textContent = "✗ Transaction failed: " + (e.reason || e.message);
+      storeTxBox.className = "tx-box tx-error";
+    }
+
+    storeBtn.innerHTML = '<span class="btn-icon">▶</span> Kaydet';
+    const isOwner = walletAddress.toLowerCase() === ownerAddress.toLowerCase();
+    storeBtn.disabled = !isOwner;
+  }
+
+  async function retrieveNumbers() {
+    retrieveBtn.innerHTML = '<span class="btn-icon spin">◌</span> Loading...';
+    retrieveBtn.disabled = true;
+    numbersGrid.innerHTML = "";
+    emptyMsg.classList.add("hidden");
+
+    try {
+      if (!window.ethereum) throw new Error("MetaMask not found, please connect wallet first.");
+
+      // Create fresh provider + contract each time (no signer needed - view function)
+      const freshProvider = new ethers.providers.Web3Provider(window.ethereum);
+      const readContract  = new ethers.Contract(CONTRACT_ADDRESS, ABI, freshProvider);
+
+      const nums = await readContract.retrieve();
+      numberCountEl.textContent = nums.length;
+
+      if (nums.length === 0) {
+        emptyMsg.classList.remove("hidden");
+        log("Array empty, no numbers stored.", "info");
+      } else {
+        nums.forEach((n, i) => {
+          const el = document.createElement("div");
+          el.className = "num-card";
+          el.innerHTML = `<span class="num-index">[${i}]</span><span class="num-val">${n.toString()}</span>`;
+          numbersGrid.appendChild(el);
+        });
+        log(`${nums.length} numbers fetched successfully.`, "success");
+      }
+    } catch(e) {
+      log("Retrieve error: " + (e.reason || e.message), "error");
+      console.error(e);
+    }
+
+    retrieveBtn.innerHTML = '<span class="btn-icon">↓</span> Fetch Data';
+    retrieveBtn.disabled = false;
+  }
+
+  // Events
+  connectBtn.addEventListener("click", connectWallet);
+  storeBtn.addEventListener("click", storeNumber);
+  retrieveBtn.addEventListener("click", retrieveNumbers);
+
+  storeInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !storeBtn.disabled) storeNumber();
+  });
+
+  if (window.ethereum) {
+    window.ethereum.on("accountsChanged", () => location.reload());
+    window.ethereum.on("chainChanged", () => location.reload());
+  }
+</script>
+</body>
+</html>
